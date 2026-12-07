@@ -153,9 +153,9 @@ impl Strategy {
 
     pub fn label(self) -> &'static str {
         match self {
-            Strategy::PrivateTallies => "Private tallies",
-            Strategy::SharedMutex => "Shared, Mutex",
-            Strategy::SharedAtomics => "Shared, atomics",
+            Strategy::PrivateTallies => "each thread keeps its own result",
+            Strategy::SharedMutex => "one shared result with a mutex lock",
+            Strategy::SharedAtomics => "one shared result with atomic counters",
         }
     }
 }

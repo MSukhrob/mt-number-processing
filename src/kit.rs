@@ -46,8 +46,12 @@ pub fn ms(d: Duration) -> f64 {
 }
 
 /// "[0, 2,500,000)"
+/// Positions start..end shown the way people say it: "0 to 9" (end included).
 pub fn range(start: usize, end: usize) -> String {
-    format!("[{}, {})", group_usize(start), group_usize(end))
+    if end <= start {
+        return "none".into();
+    }
+    format!("{} to {}", group_usize(start), group_usize(end - 1))
 }
 
 /// The CPUs a thread ran on, short enough for a table cell: "5", "5 → 7", "5 → … → 2".

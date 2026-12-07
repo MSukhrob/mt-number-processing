@@ -16,16 +16,16 @@ Sukhrob (group leader), Muso, Jasurbek, Muhammadmuso and Shohrukh. Who did what 
 
 | Screen | What you see |
 | --- | --- |
-| **Workers** | The list as one bar cut into parts, a live progress bar per thread, and a table: thread name, OS thread id, CPU core(s), index range, partial sum, even count, time. Above it: the combined result, the single-thread time, the speedup, and a check that both answers match. |
+| **Workers** | The list as one bar cut into parts, a live progress bar per thread, and a table: thread name, thread ID, CPU(s) used, which numbers it handled, its sum, even count and time. Above it: the combined result, the time with 1 thread, how much faster the threads were, and a check that both answers match. |
 | **Timeline** | When each thread was created, when it started running and when it finished, next to the same job on one thread. |
-| **Benchmark** | Speedup for 1, 2, 3, 4, 6, 8, 12, 16, 24 and 32 threads (median of 5 runs each), against perfect scaling and the number of logical CPUs. |
+| **Compare** | How much faster 1, 2, 3, 4, 6, 8, 12, 16, 24 and 32 threads are than 1 thread (middle result of 5 runs each), next to the ideal line. |
 | **How it works** | The six steps of a run and what to look for. |
 
 Options: generate numbers (count, range, seed), type them, or load a `.txt`/`.csv` file; 2 to 32 threads; count primes to make the work CPU-heavy; keep results private per thread, or share one total behind a `Mutex` or atomics; slow motion to watch the threads fill in.
 
-| Timeline | Benchmark |
+| Timeline | Compare |
 | --- | --- |
-| ![Timeline](docs/screenshots/03-timeline.png) | ![Benchmark](docs/screenshots/04-benchmark.png) |
+| ![Timeline](docs/screenshots/03-timeline.png) | ![Compare](docs/screenshots/04-benchmark.png) |
 
 ## How a run works
 
@@ -50,6 +50,10 @@ All of the threading is in [`src/engine.rs`](src/engine.rs).
 ## Build and run
 
 You need Rust 1.92 or newer ([rustup.rs](https://rustup.rs)).
+
+**Easiest:** on Windows double-click `build.bat`; on Linux run `./build.sh`. The program is put in the `dist` folder. Add `run` (`build.bat run`, `./build.sh run`) to start it right after the build.
+
+By hand:
 
 ```sh
 cargo run --release

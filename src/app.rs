@@ -306,13 +306,13 @@ impl App {
                             job.live[part.index] = Some(LiveWorker { tid: *tid, cpu: *cpu });
                             let cpu = cpu.map_or("n/a".into(), |c| c.to_string());
                             let text = format!(
-                                "started   TID {tid:<7} CPU {cpu:<3} part {}",
+                                "started    on CPU {cpu:<3} thread ID {tid:<7} numbers {}",
                                 kit::range(part.start, part.end)
                             );
                             (part.index, name.clone(), *at, text)
                         }
                         WorkerEvent::Finished { part, name, cpus, at } => {
-                            let text = format!("finished  {} numbers   CPU path {}", group_usize(part.len()), kit::cpu_path_full(cpus));
+                            let text = format!("finished   {} numbers   CPUs used: {}", group_usize(part.len()), kit::cpu_path_full(cpus));
                             (part.index, name.clone(), *at, text)
                         }
                     };
@@ -348,20 +348,20 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (text, color) = match &self.job {
                             Some(job) if job.is_bench => {
-                                (format!("benchmark {}/{}", self.bench.points.len(), self.bench.planned), ACCENT)
+                                (format!("comparing {}/{}", self.bench.points.len(), self.bench.planned), ACCENT)
                             }
                             Some(job) => {
                                 let done: usize = job.progress.done.iter().map(|d| d.load(Relaxed)).sum();
                                 let total: usize = job.parts.iter().map(Part::len).sum::<usize>().max(1);
                                 (format!("running {:.0}%", 100.0 * done as f64 / total as f64), ACCENT)
                             }
-                            None => ("idle".into(), GOOD),
+                            None => ("ready".into(), GOOD),
                         };
                         ui.label(RichText::new(text).font(mono(12.0)).color(color));
                         let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(dot.center(), 3.5, color);
                         ui.add_space(14.0);
-                        let info = format!("PID {}   {} logical CPUs   {}", self.pid, self.cpus, os::platform());
+                        let info = format!("Process ID {}   ·   {} CPU threads   ·   {}", self.pid, self.cpus, os::platform());
                         ui.label(RichText::new(info).font(mono(12.0)).color(INK_SOFT));
                     });
                 });
@@ -393,13 +393,13 @@ impl App {
     }
 
     fn input_section(&mut self, ui: &mut Ui) {
-        section(ui, "Input");
-        kit::segmented(ui, &mut self.source, &[(Source::Generate, "Generate"), (Source::Type, "Type"), (Source::File, "File")]);
+        section(ui, "1. Numbers");
+        kit::segmented(ui, &mut self.source, &[(Source::Generate, "Random"), (Source::Type, "Type"), (Source::File, "File")]);
         ui.add_space(4.0);
         match self.source {
             Source::Generate => {
                 egui::Grid::new("gen").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                    muted(ui, "Count");
+                    muted(ui, "How many");
                     ui.add(
                         egui::DragValue::new(&mut self.spec.count)
                             .range(1..=input::MAX_COUNT)
@@ -417,15 +417,16 @@ impl App {
                         }
                     });
                     ui.end_row();
-                    muted(ui, "Range");
+                    muted(ui, "Between");
                     ui.horizontal(|ui| {
                         ui.add(egui::DragValue::new(&mut self.spec.low).range(-1_000_000_000..=1_000_000_000).speed(10.0));
-                        muted(ui, "to");
+                        muted(ui, "and");
                         ui.add(egui::DragValue::new(&mut self.spec.high).range(-1_000_000_000..=1_000_000_000).speed(10.0));
                     });
                     ui.end_row();
                     muted(ui, "Seed");
-                    ui.add(egui::DragValue::new(&mut self.spec.seed).speed(1.0));
+                    ui.add(egui::DragValue::new(&mut self.spec.seed).speed(1.0))
+                        .on_hover_text("The same seed always gives the same random list.");
                     ui.end_row();
                 });
             }
@@ -447,7 +448,7 @@ impl App {
                     self.open_file();
                 }
                 match (&self.file, &self.file_loader) {
-                    (_, Some(_)) => muted(ui, "Reading the file on a background thread…"),
+                    (_, Some(_)) => muted(ui, "Reading the file…"),
                     (Some((name, data)), None) => muted(ui, format!("{name}: {} numbers", group_usize(data.len()))),
                     (None, None) => muted(ui, "Whole numbers separated by spaces, commas or new lines."),
                 };
@@ -456,7 +457,7 @@ impl App {
     }
 
     fn thread_section(&mut self, ui: &mut Ui) {
-        section(ui, "Worker threads");
+        section(ui, "2. Threads");
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.threads.to_string()).font(mono_bold(26.0)).color(INK));
             ui.add_space(4.0);
@@ -477,15 +478,15 @@ impl App {
                 }
             }
         });
-        muted(ui, format!("This computer can run {} threads at the same instant.", self.cpus));
+        muted(ui, format!("Your CPU can run {} threads at the same time.", self.cpus));
     }
 
     fn work_section(&mut self, ui: &mut Ui) {
-        section(ui, "Work per thread");
-        muted(ui, "Sum, even and odd count, min and max.");
-        ui.checkbox(&mut self.count_primes, "Also count primes (CPU-heavy)");
+        section(ui, "3. What each thread does");
+        muted(ui, "Adds up its numbers and counts the even ones (also odd, smallest, largest).");
+        ui.checkbox(&mut self.count_primes, "Also count primes (more work)");
         ui.add_space(6.0);
-        section(ui, "Where results go");
+        section(ui, "4. Where threads save results");
         kit::segmented(
             ui,
             &mut self.strategy,
@@ -494,13 +495,13 @@ impl App {
         muted(
             ui,
             match self.strategy {
-                Strategy::PrivateTallies => "Each thread keeps its own tally; they are merged after join. No locking.",
-                Strategy::SharedMutex => "Every number locks one shared tally. Threads wait for each other.",
-                Strategy::SharedAtomics => "One shared tally of atomic counters. No lock, but cores fight over it.",
+                Strategy::PrivateTallies => "Each thread keeps its own result. We add them up at the end. Fastest.",
+                Strategy::SharedMutex => "All threads write to one shared result, protected by a lock. They wait in line, so it is very slow.",
+                Strategy::SharedAtomics => "All threads write to one shared result using atomic counters. No lock, but still slow.",
             },
         );
         ui.add_space(6.0);
-        ui.checkbox(&mut self.slow_motion, "Slow motion (about 4 s per worker)");
+        ui.checkbox(&mut self.slow_motion, "Slow motion (about 4 s per thread)");
     }
 
     fn action_buttons(&mut self, ui: &mut Ui) {
@@ -515,7 +516,7 @@ impl App {
                     self.start_run();
                 }
                 ui.add_space(2.0);
-                if kit::secondary_button(ui, "Benchmark 1 to 32 threads", true).clicked() {
+                if kit::secondary_button(ui, "Compare 1 to 32 threads", true).clicked() {
                     self.start_bench();
                 }
             }
@@ -534,12 +535,12 @@ impl App {
             .frame(Frame::new().fill(SHEET).inner_margin(Margin::symmetric(20, 10)).stroke(Stroke::new(1.0, RULE)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    caps(ui, "Event log");
-                    muted(ui, "time since the job started, as each thread reported it");
+                    caps(ui, "Log");
+                    muted(ui, "what each thread did, with the time since you pressed the button");
                 });
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                     if self.log.is_empty() {
-                        muted(ui, "Nothing yet. Every thread writes here when it starts and when it finishes.");
+                        muted(ui, "Nothing yet. Each thread writes a line here when it starts and when it finishes.");
                     }
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for line in &self.log {
@@ -556,7 +557,7 @@ impl App {
     }
 
     fn tabs(&mut self, ui: &mut Ui) {
-        let tabs = [(Tab::Workers, "Workers"), (Tab::Timeline, "Timeline"), (Tab::Benchmark, "Benchmark"), (Tab::Notes, "How it works")];
+        let tabs = [(Tab::Workers, "Workers"), (Tab::Timeline, "Timeline"), (Tab::Benchmark, "Compare"), (Tab::Notes, "How it works")];
         let (strip, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
         let mut x = strip.left();
         for (tab, label) in tabs {
@@ -639,7 +640,7 @@ fn prepare(request: DataRequest, tx: &Reporter) -> Arc<Vec<i64>> {
         DataRequest::Generate(spec) => {
             let clock = Instant::now();
             let data = Arc::new(input::generate(spec));
-            tx.log(format!("generated {} numbers in {}", group_usize(data.len()), kit::time(clock.elapsed())));
+            tx.log(format!("made {} random numbers in {}", group_usize(data.len()), kit::time(clock.elapsed())));
             tx.send(Msg::Generated(spec, data.clone()));
             data
         }
@@ -649,9 +650,9 @@ fn prepare(request: DataRequest, tx: &Reporter) -> Arc<Vec<i64>> {
 fn coordinate_run(request: DataRequest, config: RunConfig, progress: &Progress, tx: &Reporter) {
     let numbers = prepare(request, tx);
     tx.log(format!(
-        "creating {} worker threads ({})",
+        "starting {} threads ({})",
         config.threads,
-        config.strategy.label().to_lowercase()
+        config.strategy.label()
     ));
 
     let offset = tx.started.elapsed();
@@ -662,17 +663,17 @@ fn coordinate_run(request: DataRequest, config: RunConfig, progress: &Progress, 
         tx.send(Msg::Worker(event));
     });
     tx.log(format!(
-        "joined all {} workers after {} and merged their results",
+        "all {} threads finished after {}; their results were added together",
         config.threads,
         kit::time(parallel.wall)
     ));
 
     let sequential = if parallel.stopped {
-        tx.log("stopped by the user".into());
+        tx.log("stopped".into());
         None
     } else {
         let (tally, took) = engine::run_sequential(&numbers, config.count_primes);
-        tx.log(format!("same job on this thread alone took {}", kit::time(took)));
+        tx.log(format!("same job with 1 thread took {}", kit::time(took)));
         Some((tally, took))
     };
     tx.send(Msg::RunDone(Box::new(RunResult { config, len: numbers.len(), parallel, sequential })));
@@ -681,16 +682,16 @@ fn coordinate_run(request: DataRequest, config: RunConfig, progress: &Progress, 
 fn coordinate_bench(request: DataRequest, counts: Vec<usize>, count_primes: bool, progress: &Progress, tx: &Reporter) {
     let numbers = prepare(request, tx);
     let baseline = engine::median_sequential(&numbers, count_primes);
-    tx.log(format!("baseline, no extra threads: {}", kit::time(baseline)));
+    tx.log(format!("1 thread (no extra threads): {}", kit::time(baseline)));
     tx.send(Msg::BenchBaseline(baseline));
     for threads in counts {
         if progress.stop.load(Relaxed) {
-            tx.log("benchmark stopped by the user".into());
+            tx.log("stopped".into());
             break;
         }
         let point = engine::bench_point(&numbers, threads, count_primes);
         tx.log(format!(
-            "{threads:>2} threads: {}  ({:.2}x)",
+            "{threads:>2} threads: {}  ({:.2}x as fast)",
             kit::time(point.median),
             baseline.as_secs_f64() / point.median.as_secs_f64()
         ));
