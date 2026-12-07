@@ -1,0 +1,27 @@
+[package]
+name = "mt-number-processing"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Splits a list of numbers across OS threads and shows how they run (OS course, Group 8)"
+
+[dependencies]
+# GUI. The OpenGL (glow) backend works on old laptops and virtual machines too.
+eframe = { version = "0.35.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+# Native "Open file" dialog.
+rfd = "0.18.0"
+# Saves the screenshots taken by `--screenshots`.
+png = "0.18.1"
+
+# Asking the OS for the real thread id / CPU number.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
