@@ -82,7 +82,7 @@ pub struct LogLine {
 }
 
 enum Msg {
-    Log(String),
+    Log(Duration, String),
     Generated(GenSpec, Arc<Vec<i64>>),
     Worker(WorkerEvent),
     RunDone(Box<RunResult>),
@@ -112,7 +112,6 @@ pub struct Job {
     pub parts: Vec<Part>,
     pub live: Vec<Option<LiveWorker>>,
     pub is_bench: bool,
-    started: Instant,
 }
 
 pub struct App {
@@ -215,9 +214,10 @@ impl App {
         let progress = Arc::new(Progress::new(config.threads));
         let (tx, rx) = channel();
         let shared = progress.clone();
+        let started = Instant::now();
         thread::Builder::new()
             .name("coordinator".into())
-            .spawn(move || coordinate_run(request, config, &shared, &tx))
+            .spawn(move || coordinate_run(request, config, &shared, &Reporter { tx, started }))
             .expect("could not start the coordinator thread");
 
         self.log.clear();
@@ -229,7 +229,6 @@ impl App {
             parts: engine::split_evenly(len, config.threads),
             live: vec![None; config.threads],
             is_bench: false,
-            started: Instant::now(),
         });
     }
 
@@ -246,15 +245,16 @@ impl App {
         let (tx, rx) = channel();
         let shared = progress.clone();
         let planned = counts.len();
+        let started = Instant::now();
         thread::Builder::new()
             .name("coordinator".into())
-            .spawn(move || coordinate_bench(request, counts, count_primes, &shared, &tx))
+            .spawn(move || coordinate_bench(request, counts, count_primes, &shared, &Reporter { tx, started }))
             .expect("could not start the coordinator thread");
 
         self.bench = Bench { len, count_primes, running: true, planned, ..Bench::default() };
         self.tab = Tab::Benchmark;
         self.log.clear();
-        self.job = Some(Job { rx, progress, parts: Vec::new(), live: Vec::new(), is_bench: true, started: Instant::now() });
+        self.job = Some(Job { rx, progress, parts: Vec::new(), live: Vec::new(), is_bench: true });
     }
 
     pub fn stop(&mut self) {
@@ -296,10 +296,9 @@ impl App {
 
         let Some(job) = &mut self.job else { return };
         let mut finished = false;
-        let since = job.started.elapsed();
         while let Ok(msg) = job.rx.try_recv() {
             match msg {
-                Msg::Log(text) => self.log.push(LogLine { at: since, worker: None, who: "coordinator".into(), text }),
+                Msg::Log(at, text) => self.log.push(LogLine { at, worker: None, who: "coordinator".into(), text }),
                 Msg::Generated(spec, data) => self.generated = Some((spec, data)),
                 Msg::Worker(event) => {
                     let (i, name, at, text) = match &event {
@@ -618,64 +617,84 @@ impl eframe::App for App {
 
 // ───────────── coordinator threads ─────────────
 
-fn prepare(request: DataRequest, tx: &Sender<Msg>) -> Arc<Vec<i64>> {
+/// The coordinator's line back to the window. Every message is stamped with the
+/// time since the job started, so log lines from all threads share one clock.
+struct Reporter {
+    tx: Sender<Msg>,
+    started: Instant,
+}
+
+impl Reporter {
+    fn log(&self, text: String) {
+        let _ = self.tx.send(Msg::Log(self.started.elapsed(), text));
+    }
+    fn send(&self, msg: Msg) {
+        let _ = self.tx.send(msg);
+    }
+}
+
+fn prepare(request: DataRequest, tx: &Reporter) -> Arc<Vec<i64>> {
     match request {
         DataRequest::Ready(data) => data,
         DataRequest::Generate(spec) => {
             let clock = Instant::now();
             let data = Arc::new(input::generate(spec));
-            let _ = tx.send(Msg::Log(format!("generated {} numbers in {}", group_usize(data.len()), kit::time(clock.elapsed()))));
-            let _ = tx.send(Msg::Generated(spec, data.clone()));
+            tx.log(format!("generated {} numbers in {}", group_usize(data.len()), kit::time(clock.elapsed())));
+            tx.send(Msg::Generated(spec, data.clone()));
             data
         }
     }
 }
 
-fn coordinate_run(request: DataRequest, config: RunConfig, progress: &Progress, tx: &Sender<Msg>) {
+fn coordinate_run(request: DataRequest, config: RunConfig, progress: &Progress, tx: &Reporter) {
     let numbers = prepare(request, tx);
-    let _ = tx.send(Msg::Log(format!(
+    tx.log(format!(
         "creating {} worker threads ({})",
         config.threads,
         config.strategy.label().to_lowercase()
-    )));
+    ));
 
-    let parallel = engine::run_parallel(&numbers, config, progress, &|event| {
-        let _ = tx.send(Msg::Worker(event));
+    let offset = tx.started.elapsed();
+    let parallel = engine::run_parallel(&numbers, config, progress, &|mut event| {
+        match &mut event {
+            WorkerEvent::Started { at, .. } | WorkerEvent::Finished { at, .. } => *at += offset,
+        }
+        tx.send(Msg::Worker(event));
     });
-    let _ = tx.send(Msg::Log(format!(
+    tx.log(format!(
         "joined all {} workers after {} and merged their results",
         config.threads,
         kit::time(parallel.wall)
-    )));
+    ));
 
     let sequential = if parallel.stopped {
-        let _ = tx.send(Msg::Log("stopped by the user".into()));
+        tx.log("stopped by the user".into());
         None
     } else {
         let (tally, took) = engine::run_sequential(&numbers, config.count_primes);
-        let _ = tx.send(Msg::Log(format!("same job on this thread alone took {}", kit::time(took))));
+        tx.log(format!("same job on this thread alone took {}", kit::time(took)));
         Some((tally, took))
     };
-    let _ = tx.send(Msg::RunDone(Box::new(RunResult { config, len: numbers.len(), parallel, sequential })));
+    tx.send(Msg::RunDone(Box::new(RunResult { config, len: numbers.len(), parallel, sequential })));
 }
 
-fn coordinate_bench(request: DataRequest, counts: Vec<usize>, count_primes: bool, progress: &Progress, tx: &Sender<Msg>) {
+fn coordinate_bench(request: DataRequest, counts: Vec<usize>, count_primes: bool, progress: &Progress, tx: &Reporter) {
     let numbers = prepare(request, tx);
     let baseline = engine::median_sequential(&numbers, count_primes);
-    let _ = tx.send(Msg::Log(format!("baseline, no extra threads: {}", kit::time(baseline))));
-    let _ = tx.send(Msg::BenchBaseline(baseline));
+    tx.log(format!("baseline, no extra threads: {}", kit::time(baseline)));
+    tx.send(Msg::BenchBaseline(baseline));
     for threads in counts {
         if progress.stop.load(Relaxed) {
-            let _ = tx.send(Msg::Log("benchmark stopped by the user".into()));
+            tx.log("benchmark stopped by the user".into());
             break;
         }
         let point = engine::bench_point(&numbers, threads, count_primes);
-        let _ = tx.send(Msg::Log(format!(
+        tx.log(format!(
             "{threads:>2} threads: {}  ({:.2}x)",
             kit::time(point.median),
             baseline.as_secs_f64() / point.median.as_secs_f64()
-        )));
-        let _ = tx.send(Msg::BenchPoint(point));
+        ));
+        tx.send(Msg::BenchPoint(point));
     }
-    let _ = tx.send(Msg::BenchDone);
+    tx.send(Msg::BenchDone);
 }

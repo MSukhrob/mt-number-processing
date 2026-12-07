@@ -10,13 +10,7 @@ Written in Rust with [egui](https://github.com/emilk/egui). Builds on Windows an
 
 ## Team
 
-| Member | Student ID | Role |
-| --- | --- | --- |
-| Sukhrob (group leader) | 202537508 | Architecture, threading engine, integration |
-| Muso | 202537265 | Main window, input panel, live progress view |
-| Jasurbek | 202537234 | Timeline and benchmark charts |
-| Muhammadmuso | 202637351 | Number generation, file input, tests |
-| Shohrukh | 202537040 | Linux testing, report, presentation |
+Sukhrob (group leader), Muso, Jasurbek, Muhammadmuso and Shohrukh. Who did what is in the project report.
 
 ## What it shows
 
