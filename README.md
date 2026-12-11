@@ -12,6 +12,8 @@ It is written in Rust with the [egui](https://github.com/emilk/egui) window libr
 
 Sukhrob (group leader), Muso, Jasurbek, Muhammadmuso and Shohrukh.
 
+The project report, with who did what, is in [docs/Group8_Report.docx](docs/Group8_Report.docx).
+
 ## Download
 
 Go to the **Releases** page of this repository and download:
